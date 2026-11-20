@@ -4,7 +4,60 @@
 
 Code, run configurations and saved test predictions for
 
-> S. Y. Bobade, R. S. Apare, P. N. Mahalle, H. Joshi. *LiteFormer-Cascade: A Calibrated, Class-Aware Confidence Cascade for Cost-Efficient Fine-Grained IoT Botnet Detection.* Journal of Computers, Mechanical and Management (manuscript 261946, revised).
+> S. Y. Bobade, R. S. Apare, P. N. Mahalle, H. Joshi. *LiteFormer-Cascade: A Calibrated, Class-Aware Confidence Cascade for Cost-Efficient Fine-Grained IoT Botnet Detection.* Journal of Computers, Mechanical and Management (manuscript 261946, accepted 15 November 2026).
+
+## Results
+
+### CICIoT2023, 34 classes (mean of 10 random splits)
+
+| Model | Accuracy (%) | Macro-F1 (%) | MCC | Latency (µs/flow) |
+|---|---:|---:|---:|---:|
+| Random Forest | 94.36 | 87.45 | 0.940 | 11,434 |
+| XGBoost | 94.96 | 88.69 | 0.947 | 2,411 |
+| LightGBM | 94.62 | 87.93 | 0.943 | 1,934 |
+| MLP | 92.83 | 84.12 | 0.924 | 163 |
+| CNN-LSTM | 91.68 | 82.00 | 0.912 | 679 |
+| FT-Transformer | 92.06 | 82.58 | 0.916 | 935 |
+| Soft-voting ensemble | 95.00 | 88.78 | 0.947 | 20,294 |
+| Tree-only stack | 95.04 | 88.88 | 0.948 | 19,061 |
+| Full stack (ungated) | 95.02 | 88.87 | 0.947 | 20,478 |
+| **LiteFormer-Cascade** | **95.02** | **88.87** | **0.947** | **5,622** |
+
+Latency is measured on one CPU thread, one flow per call (`latency_protocol` in `results/cic34/config_used.json`).
+
+- **Same accuracy as the full stack at 72.5% lower latency:** 88.87% macro-F1 for both (paired difference +0.01, corrected 95% CI ±0.09), with 5,622 µs per flow instead of 20,478 µs.
+- **Calibrated, class-aware routing:** temperature scaling (mean T = 1.34, fitted on the calibration half) lowers the calibration error (ECE) of XGBoost from 1.38% to 0.59% and the NLL from 0.162 to 0.153, without changing any prediction. XGBoost answers 90.7–94.3% of test flows in the 9 runs where a threshold qualifies; in the remaining run, every flow takes the full stack (safe fall-back).
+- **Gate placement matters:** the same gate placed after the tree ensembles (tree-path gate) saves only 1.3% of latency; placed in front of the stack, it saves 72.5%.
+- **Significance (Wilcoxon signed-rank, Holm-adjusted, 10 paired runs):** the cascade is better than Random Forest, LightGBM, MLP, CNN-LSTM and FT-Transformer (p = 0.020). The +0.18 gain over XGBoost alone is not significant (p = 0.244), and the transformer adds no measurable macro-F1 over the tree-only stack.
+- **False alarms:** benign false-positive rate 13.96%, equal to the full stack; benign flows are confused only with low-rate attacks (reconnaissance, web, spoofing, brute force), never with floods (Table 6, `analysis/out/benign_fp_breakdown.csv`).
+
+### N-BaIoT
+
+| Setting | Accuracy (%) | Macro-F1 (%) |
+|---|---:|---:|
+| 3 classes, 10 random splits | 99.99 | 99.98 |
+| 11 classes, 10 random splits | — | 99.74 |
+| 3 classes, 9 held-out devices | 99.95 | 99.87 |
+| 11 classes, 9 held-out devices (classes present) | — | 99.59 |
+
+On N-BaIoT the gate accepts XGBoost for almost every flow, so the cascade costs about as much as XGBoost alone (611–922 µs per flow, against 14,657–15,124 µs for the full stack).
+
+### Check the main numbers yourself
+
+The CICIoT2023 predictions in this repository reproduce the accuracy, macro-F1 and MCC of the cascade and the full stack in a few seconds:
+
+    python - <<'PY'
+    import numpy as np
+    from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef
+    for m in ["LiteFormer-Cascade", "Full stack (ungated)"]:
+        r = [np.load(f"results/cic34/preds/cic34/{m}_run{i}.npz") for i in range(1, 11)]
+        print(m,
+              round(100 * np.mean([accuracy_score(d["y_true"], d["y_pred"]) for d in r]), 2),
+              round(100 * np.mean([f1_score(d["y_true"], d["y_pred"], average="macro") for d in r]), 2),
+              round(np.mean([matthews_corrcoef(d["y_true"], d["y_pred"]) for d in r]), 3))
+    PY
+
+Expected output: `95.02 88.87 0.947` for both.
 
 ## Contents
 
@@ -15,7 +68,7 @@ Code, run configurations and saved test predictions for
 | `analysis/revision_analyses.py` | Tables 5 and 6 (tolerance sweep, benign false positives) from the saved predictions only |
 | `analysis/out/` | Outputs of `revision_analyses.py` |
 | `results/<setting>/config_used.json` | Hyperparameters, software versions, CPU, latency protocol, and for every run: seed, selected k, temperatures, global and per-class thresholds, fast-path fractions, measured component latencies, class counts per split |
-| `results/<setting>/summary_*.csv, stats_*.csv, per_class_recall_*.csv` | Tables 1–2 and per-class recall |
+| `results/<setting>/summary_*.csv, stats_*.csv, per_class_recall_*.csv` | Tables 1–2 and per-class recall (written by `code/liteformer_stack.py`; archived with the Zenodo release, not stored in this repository) |
 | `results/<setting>/preds/*_run<r>.npz` | Saved test predictions of every model and run: `y_true`, `y_pred`; the cascade files also hold the temperature-scaled XGBoost probabilities of every test flow (`p_xgb_cal`) and the routing decision (`routed_full`) |
 
 Settings: `cic34` (CICIoT2023, 34 classes, 10 random splits), `nb3_random`, `nb3_device`, `nb11_random`, `nb11_device` (N-BaIoT, 3 and 11 classes, 10 random splits or 9 leave-one-device-out runs).
