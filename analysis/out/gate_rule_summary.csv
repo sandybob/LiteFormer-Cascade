@@ -1,0 +1,5 @@
+rule,macro_f1_mean,macro_f1_sd,delta_vs_full,delta_min,rho_mean,rho_min,rho_max,latency_us,latency_saving_vs_full_pct,runs_all_full,benign_fpr
+"two-sided, tol 0.10 (paper)",88.875,0.376,0.009,-0.049,78.413,0.0,93.86,6290.966,69.279,1,13.811
+"one-sided, tol 0.10",88.906,0.302,0.041,-0.08,93.685,92.189,94.7,3551.993,82.655,0,13.738
+"one-sided, tol 0.05",88.91,0.303,0.045,-0.08,93.244,91.01,94.7,3631.801,82.265,0,13.811
+"one-sided, tol 0.00",88.924,0.305,0.058,-0.059,87.827,45.723,94.7,4626.508,77.407,0,13.883

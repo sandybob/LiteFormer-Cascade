@@ -80,6 +80,19 @@ Settings: `cic34` (CICIoT2023, 34 classes, 10 random splits), `nb3_random`, `nb3
 
 The script first checks that every saved cascade prediction equals the XGBoost label (fast path) or the full-stack label (routed), then runs the tolerance sweep by two-fold cross-fitting on the test flows and the benign false-positive breakdown.
 
+## Post-publication improvement: one-sided gate rule (not in the paper)
+
+The paper's rule accepts a confidence threshold only if the cascade's macro-F1 is within ±0.10 of the full stack's (two-sided). It therefore also rejects thresholds at which the cascade is *more* accurate. In run 10, XGBoost alone beats the full stack (88.66 vs 88.19 macro-F1), no threshold qualifies, and every flow takes the slow path. A one-sided rule (cascade macro-F1 ≥ full-stack macro-F1 − 0.10) rejects only thresholds that lose accuracy.
+
+Both rules evaluated the same way (2-fold cross-fitting on the saved test predictions, 10 runs, Eq. 7 latency):
+
+| Gate rule | Macro-F1 (%) | Δ vs full stack | Fast path ρ (%), mean [min] | Runs with ρ = 0 | Latency (µs/flow) | Saving vs full stack |
+|---|---:|---:|---:|---:|---:|---:|
+| Two-sided, ±0.10 (paper) | 88.88 | +0.01 | 78.4 [0.0] | 1 | 6,291 | 69.3% |
+| **One-sided, −0.10** | **88.91** | **+0.04** | **93.7 [92.2]** | **0** | **3,552** | **82.7%** |
+
+The one-sided rule removes the fall-back run and cuts the cascade's expected latency by 44% with no loss of macro-F1. Reproduce with `python analysis/gate_rule_analysis.py results/cic34 analysis/out`. To train with it, pass `--gate-rule one-sided` to `code/liteformer_stack.py`; the default stays the paper's rule, so the published numbers are unchanged.
+
 ## Reproduce everything (hours, needs the datasets)
 
 See `code/RUNNING.md`. Datasets: CICIoT2023 (https://www.unb.ca/cic/datasets/iotdataset-2023.html) and N-BaIoT (UCI Machine Learning Repository); they are not redistributed here.

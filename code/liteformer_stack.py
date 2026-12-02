@@ -58,6 +58,7 @@ HP = dict(
     cnnlstm=dict(channels=32, hidden=64, lr=1e-3, batch=256, epochs=20, patience=3),
     folds=5, k_grid=[10, 15, 20, 25, 30, 40], corr=0.95, tau_grid=[round(x, 2) for x in np.arange(0.50, 1.00, 0.01)],
     f1_tol=0.1, err_tol=0.005, min_cal_per_class=30, latency_flows=500,
+    gate_rule="two-sided",  # "two-sided" (paper): |F1_cascade - F1_full| <= f1_tol; "one-sided": F1_cascade >= F1_full - f1_tol
 )
 
 # ----------------------------------------------------------------------------- data loading
@@ -252,7 +253,10 @@ def fit_temperature(s, y):
 
 def choose_thresholds(pT, yhat_T, yhat_F, y, K):
     conf = pT.max(1); grid = HP["tau_grid"]; f_full = f1_score(y, yhat_F, average="macro") * 100
-    ok = [abs(f1_score(y, np.where(conf >= t, yhat_T, yhat_F), average="macro") * 100 - f_full) <= HP["f1_tol"] for t in grid]
+    d = [f1_score(y, np.where(conf >= t, yhat_T, yhat_F), average="macro") * 100 - f_full for t in grid]
+    # two-sided (paper) also rejects thresholds where the cascade is BETTER than the full stack by more than f1_tol,
+    # which can force every flow onto the slow path; one-sided only rejects thresholds that lose macro-F1
+    ok = [x >= -HP["f1_tol"] for x in d] if HP["gate_rule"] == "one-sided" else [abs(x) <= HP["f1_tol"] for x in d]
     tau = next((t for i, t in enumerate(grid) if all(ok[i:])), 1.01)
     tau_c = {}
     for c in range(K):
@@ -464,7 +468,9 @@ def main():
     ap.add_argument("--nbaiot-frac", type=float, default=0.10); ap.add_argument("--settings", help="comma list, e.g. cic34,nb3_device")
     ap.add_argument("--smoke", action="store_true", help="tiny synthetic self-test")
     ap.add_argument("--smoke-classes", type=int, default=6)
-    a = ap.parse_args()
+    ap.add_argument("--gate-rule", choices=["two-sided", "one-sided"], default="two-sided",
+                    help="threshold acceptance rule of the gate (two-sided = paper; one-sided = never reject a threshold for being more accurate)")
+    a = ap.parse_args(); HP["gate_rule"] = a.gate_rule
     if a.smoke:
         a.runs = 2; HP["folds"] = 2; HP["latency_flows"] = 50
         HP["ft"].update(epochs=3); HP["cnnlstm"].update(epochs=2); HP["rf"]["n_estimators"] = HP["et"]["n_estimators"] = 30
